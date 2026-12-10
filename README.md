@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="docs/images/hero.png" alt="Screen Sketch: a painter annotating a screenshot on an easel" width="320">
+</p>
+
 # Screen Sketch
 
 A small macOS app to capture your screen, annotate it and share it in seconds.
