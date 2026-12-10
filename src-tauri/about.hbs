@@ -1,0 +1,8 @@
+{
+  "crates": [{{#each crates}}{{#unless @first}},{{/unless}}
+    { "name": {{json package.name}}, "version": {{json package.version}}, "license": {{json license}}, "repository": {{json package.repository}}, "manifestPath": {{json package.manifest_path}}, "authors": {{json package.authors}} }{{/each}}
+  ],
+  "licenses": [{{#each licenses}}{{#unless @first}},{{/unless}}
+    { "id": {{json id}}, "text": {{json text}}, "sourcePath": {{json source_path}}, "usedBy": [{{#each used_by}}{{#unless @first}}, {{/unless}}{ "name": {{json crate.name}}, "version": {{json crate.version}} }{{/each}}] }{{/each}}
+  ]
+}

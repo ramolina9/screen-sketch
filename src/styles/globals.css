@@ -1,0 +1,164 @@
+@import "tailwindcss";
+@import "tw-animate-css";
+
+@custom-variant dark (&:where(.dark, .dark *));
+
+/* ────────────────────────────────────────────────
+   Tokens de color (shadcn + propios). Claro por defecto, .dark los pisa.
+──────────────────────────────────────────────── */
+:root {
+  --radius: 0.75rem;
+  --background: #F3F4F6;
+  --toolbar: #FAFAFB;
+  --card: #FFFFFF;
+  --card-foreground: #111827;
+  --popover: #FFFFFF;
+  --popover-foreground: #111827;
+  --foreground: #111827;
+  --muted: #F3F4F6;
+  --muted-foreground: #5F6673;
+  --secondary: #F3F4F6;
+  --secondary-foreground: #111827;
+  --accent: #F3F4F6;
+  --accent-foreground: #111827;
+  --destructive: #DC2626;
+  --destructive-solid: #DC2626;
+  --border: #E5E7EB;
+  --input: #E5E7EB;
+  --icon: #4B5563;
+  --primary: #4F46E5;
+  --primary-foreground: #FFFFFF;
+  --ring: #4F46E5;
+  --accent-soft: #EEF0FF;
+  --accent-strong: #4F46E5;
+}
+
+.dark {
+  --background: #18191D;
+  --toolbar: #1E1F24;
+  --card: #222429;
+  --card-foreground: #F2F3F5;
+  --popover: #222429;
+  --popover-foreground: #F2F3F5;
+  --foreground: #F2F3F5;
+  --muted: #2C2E34;
+  --muted-foreground: #8A909B;
+  --secondary: #2C2E34;
+  --secondary-foreground: #F2F3F5;
+  --accent: #2C2E34;
+  --accent-foreground: #F2F3F5;
+  --destructive: #F87171;
+  --destructive-solid: #DC2626;
+  --border: #2E3036;
+  --input: #2E3036;
+  --icon: #A1A7B3;
+  --primary: #5A57E8;
+  --primary-foreground: #FFFFFF;
+  --ring: #5A57E8;
+  --accent-soft: rgba(124,128,255,.18);
+  --accent-strong: #A5A8FF;
+}
+
+@theme inline {
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-toolbar: var(--toolbar);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-destructive-solid: var(--destructive-solid);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+  --color-icon: var(--icon);
+  --color-accent-soft: var(--accent-soft);
+  --color-accent-strong: var(--accent-strong);
+}
+
+/* Tailwind 4 cambió el color de borde por defecto a currentColor; se usa el token del tema. */
+@layer base {
+  *, ::after, ::before, ::backdrop, ::file-selector-button {
+    border-color: var(--border);
+  }
+
+  button:not(:disabled),
+  [role="button"]:not(:disabled) {
+    cursor: pointer;
+  }
+}
+
+/* ────────────────────────────────────────────────
+   Base reset
+──────────────────────────────────────────────── */
+@layer base {
+  *, *::before, *::after {
+    box-sizing: border-box;
+    margin: 0;
+    padding: 0;
+  }
+}
+
+html, body, #root {
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+}
+
+body {
+  font-family: -apple-system, BlinkMacSystemFont, system-ui, "Helvetica Neue", Arial, sans-serif;
+  -webkit-font-smoothing: antialiased;
+  background-color: var(--background);
+  color: var(--foreground);
+  /* Disable text selection in the UI chrome (not the canvas) */
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.canvas-viewport {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  height: 100%;
+  overflow: auto;
+  @apply bg-background;
+  padding: 24px;
+}
+
+/* Fabric injects a wrapper div around the <canvas>.
+   We target it with this class we add manually. */
+.canvas-shadow {
+  box-shadow:
+    0 1px 2px rgba(0, 0, 0, 0.05),
+    0 10px 28px rgba(15, 23, 42, 0.10);
+  border-radius: 8px;
+  overflow: hidden;
+  line-height: 0; /* kills phantom bottom gap */
+}
+
+/* Capa de texto reconocido: el texto es invisible, solo se ve la selección. */
+[data-testid="text-layer"] {
+  user-select: text;
+  -webkit-user-select: text;
+}
+[data-testid="text-layer"] ::selection {
+  background: color-mix(in oklab, var(--primary) 35%, transparent);
+  color: transparent;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}

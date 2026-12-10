@@ -1,0 +1,38 @@
+[package]
+name = "screen-sketch"
+version = "1.0.0"
+description = "Screen Sketch - Modern screenshot annotation tool for macOS"
+authors = ["Ricardo Molina"]
+license = "MIT"
+repository = "https://github.com/ramolina9/screen-sketch"
+edition = "2021"
+
+# See more keys and their definitions at https://doc.rust-lang.org/cargo/reference/manifest.html
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = ["tray-icon"] }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2 = "0.6"
+objc2-app-kit = { version = "0.3", features = ["NSApplication", "NSRunningApplication"] }
+tauri-plugin-shell = "2"
+tauri-plugin-dialog = "2"
+tauri-plugin-global-shortcut = "2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+base64 = "0.22"
+objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSArray", "NSData", "NSDictionary", "NSError", "NSLocale", "NSString"] }
+objc2-vision = { version = "0.3.2", default-features = false, features = ["std", "objc2-core-foundation", "VNRequestHandler", "VNRequest", "VNRecognizeTextRequest", "VNObservation"] }
+
+[profile.dev]
+incremental = true
+
+[profile.release]
+panic = "abort"     # Strip expensive panic clean-up logic
+codegen-units = 1   # Compile crates one after another for better optimization
+lto = true          # Enable link-time optimization
+opt-level = "s"     # Optimize for binary size
+strip = true        # Remove debug symbols

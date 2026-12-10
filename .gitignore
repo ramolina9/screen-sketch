@@ -1,0 +1,9 @@
+node_modules/
+dist/
+src-tauri/target/
+src-tauri/gen/
+.superpowers/
+.claude/settings.local.json
+.DS_Store
+*.dmg
+backup-app-anterior/
