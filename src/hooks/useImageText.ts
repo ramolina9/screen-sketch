@@ -1,18 +1,21 @@
 import { useEffect } from "react";
-import { invoke } from "@tauri-apps/api/core";
+import { recognize } from "@/lib/recognize";
 import { useEditorStore } from "@/store/useEditorStore";
-import type { TextLine } from "@/types";
 
 /** Lee en segundo plano el texto de cada imagen que se carga y lo deja en el store. */
 export function useImageText() {
-  const imageData = useEditorStore((s) => s.imageData);
+  const imageData = useEditorStore((s) => (s.resume ? null : (s.croppedSource ?? s.imageData)));
   const setText = useEditorStore((s) => s.setText);
 
   useEffect(() => {
     if (!imageData) return;
     // setText descarta el resultado si para entonces ya se cargó otra imagen.
-    invoke<TextLine[]>("recognize_text", { base64Png: imageData.split(",")[1] })
+    const controller = new AbortController();
+    recognize(imageData, controller.signal)
       .then((lines) => setText(imageData, lines))
-      .catch(() => setText(imageData, null));
+      .catch(() => {
+        if (!controller.signal.aborted) setText(imageData, null);
+      });
+    return () => controller.abort();
   }, [imageData, setText]);
 }

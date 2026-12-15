@@ -1,3 +1,4 @@
+import { usePrefs } from "@/store/preferences";
 import { fabric } from "fabric";
 import { BaseTool } from "./BaseTool";
 
@@ -17,7 +18,7 @@ export class PixelateTool extends BaseTool {
   onMouseMove(e: fabric.IEvent<Event>) {
     if (!this.active) return;
     const p = this.canvas.getPointer(e.e as MouseEvent);
-    
+
     if (this.preview) this.canvas.remove(this.preview);
 
     this.preview = this.buildPixelatePreview(this.startX, this.startY, p.x, p.y);
@@ -28,7 +29,7 @@ export class PixelateTool extends BaseTool {
   onMouseUp(e: fabric.IEvent<Event>) {
     if (!this.active) return;
     this.active = false;
-    
+
     if (this.preview) {
       this.canvas.remove(this.preview);
       this.preview = null;
@@ -45,61 +46,82 @@ export class PixelateTool extends BaseTool {
 
   private buildPixelatePreview(x1: number, y1: number, x2: number, y2: number): fabric.Rect {
     return new fabric.Rect({
-      left: Math.min(x1, x2), top: Math.min(y1, y2),
-      width: Math.abs(x2 - x1), height: Math.abs(y2 - y1),
-      fill: "rgba(0,0,0,0.08)", stroke: "#555", strokeWidth: 1.5, strokeDashArray: [5, 4],
-      selectable: false, evented: false, objectCaching: false,
+      left: Math.min(x1, x2),
+      top: Math.min(y1, y2),
+      width: Math.abs(x2 - x1),
+      height: Math.abs(y2 - y1),
+      fill: "rgba(0,0,0,0.08)",
+      stroke: "#555",
+      strokeWidth: 1.5,
+      strokeDashArray: [5, 4],
+      selectable: false,
+      evented: false,
+      objectCaching: false,
     });
   }
 
   private applyPixelation(x1: number, y1: number, x2: number, y2: number) {
-    const left = Math.round(Math.min(x1, x2));
-    const top = Math.round(Math.min(y1, y2));
-    const width = Math.round(Math.abs(x2 - x1));
-    const height = Math.round(Math.abs(y2 - y1));
-
-    if (width < 6 || height < 6) return;
-
-    const fullDataUrl = this.canvas.toDataURL({ format: "png" });
-
-    const img = new Image();
-    img.onload = () => {
-      const offscreen = document.createElement("canvas");
-      offscreen.width = width;
-      offscreen.height = height;
-      const ctx = offscreen.getContext("2d")!;
-      ctx.drawImage(img, -left, -top);
-
-      const blockSize = Math.max(6, Math.round(Math.min(width, height) / 16));
-      const imageData = ctx.getImageData(0, 0, width, height);
-      const d = imageData.data;
-
-      for (let by = 0; by < height; by += blockSize) {
-        for (let bx = 0; bx < width; bx += blockSize) {
-          const cx = Math.min(bx + Math.floor(blockSize / 2), width - 1);
-          const cy = Math.min(by + Math.floor(blockSize / 2), height - 1);
-          const idx = (cy * width + cx) * 4;
-          const r = d[idx], g = d[idx + 1], b = d[idx + 2], a = d[idx + 3];
-
-          for (let fy = by; fy < Math.min(by + blockSize, height); fy++) {
-            for (let fx = bx; fx < Math.min(bx + blockSize, width); fx++) {
-              const fi = (fy * width + fx) * 4;
-              d[fi] = r; d[fi + 1] = g; d[fi + 2] = b; d[fi + 3] = a;
-            }
-          }
-        }
-      }
-
-      ctx.putImageData(imageData, 0, 0);
-
-      fabric.Image.fromURL(offscreen.toDataURL(), (fabricImg) => {
-        // La marca identifica el área pixelada: su texto no se copia nunca.
-        fabricImg.set({ left, top, selectable: true, evented: true, objectCaching: false, data: { kind: "pixelate" } });
-        this.canvas.add(fabricImg);
-        this.onSaveState();
-        this.canvas.renderAll();
-      });
-    };
-    img.src = fullDataUrl;
+    // Fabric uses fitted coordinates, but the block setting is in exported pixels.
+    const bg = this.canvas.backgroundImage as fabric.Image;
+    const scale = bg?.scaleX || 1;
+    const left = Math.max(0, Math.floor(Math.min(x1, x2) / scale));
+    const top = Math.max(0, Math.floor(Math.min(y1, y2) / scale));
+    const width = Math.min(bg?.width ?? this.canvas.getWidth(), Math.ceil(Math.max(x1, x2) / scale)) - left;
+    const height = Math.min(bg?.height ?? this.canvas.getHeight(), Math.ceil(Math.max(y1, y2) / scale)) - top;
+    if (width < 2 || height < 2) return;
+    // A canvas truncates fractional dimensions. Compensate only for floating point underflow.
+    const extent = (n: number) => (n * scale * (1 / scale) < n ? (n + 0.01) * scale : n * scale);
+    const offscreen = this.canvas.toCanvasElement(1 / scale, {
+      left: left * scale,
+      top: top * scale,
+      width: extent(width),
+      height: extent(height),
+    });
+    const ctx = offscreen.getContext("2d")!;
+    const pixels = ctx.getImageData(0, 0, width, height);
+    mosaic(pixels, usePrefs.getState().block);
+    ctx.putImageData(pixels, 0, 0);
+    const patch = new fabric.Image(offscreen, {
+      left: left * scale,
+      top: top * scale,
+      scaleX: scale,
+      scaleY: scale,
+      selectable: true,
+      evented: true,
+      objectCaching: false,
+      data: { kind: "pixelate" },
+    });
+    this.canvas.add(patch);
+    this.onSaveState();
+    this.canvas.renderAll();
   }
+}
+
+// Composite translucent samples over white so the original cannot show through.
+export function mosaic({ data, width, height }: ImageData, size: number) {
+  for (let y = 0; y < height; y += size)
+    for (let x = 0; x < width; x += size) {
+      const right = Math.min(width, x + size),
+        bottom = Math.min(height, y + size);
+      const count = (right - x) * (bottom - y);
+      let r = 0,
+        g = 0,
+        b = 0;
+      for (let j = y; j < bottom; j++)
+        for (let i = x; i < right; i++) {
+          const k = 4 * (j * width + i),
+            a = data[k + 3] / 255;
+          r += data[k] * a + 255 - data[k + 3];
+          g += data[k + 1] * a + 255 - data[k + 3];
+          b += data[k + 2] * a + 255 - data[k + 3];
+        }
+      for (let j = y; j < bottom; j++)
+        for (let i = x; i < right; i++) {
+          const k = 4 * (j * width + i);
+          data[k] = r / count;
+          data[k + 1] = g / count;
+          data[k + 2] = b / count;
+          data[k + 3] = 255;
+        }
+    }
 }

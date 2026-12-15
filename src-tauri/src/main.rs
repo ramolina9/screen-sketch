@@ -2,7 +2,11 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod i18n;
+mod import;
 mod ocr;
+mod scroll;
+mod shortcuts;
+mod timer;
 
 use base64::Engine;
 use i18n::Locale;
@@ -14,7 +18,7 @@ use tauri::{
     tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent},
     Emitter, Manager,
 };
-use tauri_plugin_global_shortcut::{Code, GlobalShortcutExt, Modifiers, Shortcut, ShortcutState};
+use tauri_plugin_global_shortcut::{GlobalShortcutExt, Shortcut, ShortcutState};
 
 // ---------------------------------------------------------------------------
 // macOS Dock visibility helper
@@ -58,69 +62,113 @@ fn error_code(code: &'static str, detail: impl std::fmt::Display) -> String {
 // ---------------------------------------------------------------------------
 
 #[tauri::command]
-async fn capture_fullscreen() -> Result<String, String> {
-    let tmp_path = "/tmp/screensketch_cap.png";
-    let _ = std::fs::remove_file(tmp_path);
-
-    std::process::Command::new("screencapture")
-        .args(["-x", tmp_path])
-        .output()
-        .map_err(|e| error_code("capture_failed", format!("screencapture failed to run: {e}")))?;
-
-    if !std::path::Path::new(tmp_path).exists() {
-        return Err(error_code("capture_not_created", "screencapture did not create the file"));
-    }
-
-    let bytes = std::fs::read(tmp_path)
-        .map_err(|e| error_code("capture_failed", format!("could not read the capture: {e}")))?;
-    Ok(base64::engine::general_purpose::STANDARD.encode(bytes))
+async fn capture_fullscreen(app: tauri::AppHandle) -> Result<String, String> {
+    capture_image(app, false, 0, false, false).await
 }
 
 #[tauri::command]
 async fn capture_area(app: tauri::AppHandle) -> Result<String, String> {
+    capture_image(app, true, 0, false, false).await
+}
+
+#[tauri::command]
+async fn capture_timed(
+    app: tauri::AppHandle,
+    interactive: bool,
+    seconds: u8,
+) -> Result<String, String> {
+    if !timer::valid(seconds) {
+        return Err("capture_failed".into());
+    }
+    capture_image(app, interactive, seconds, false, false).await
+}
+
+#[tauri::command]
+async fn capture_window(app: tauri::AppHandle) -> Result<String, String> {
+    capture_image(app, true, 0, true, false).await
+}
+#[tauri::command]
+async fn quick_copy(app: tauri::AppHandle) -> Result<(), String> {
+    let data = capture_image(app, true, 0, false, true).await?;
+    copy_to_clipboard(data).await
+}
+
+async fn capture_image(
+    app: tauri::AppHandle,
+    interactive: bool,
+    seconds: u8,
+    window_only: bool,
+    quick: bool,
+) -> Result<String, String> {
+    let _guard = InFlight::try_acquire(&CAPTURING).ok_or("capture_cancelled")?;
     let window = app
         .get_webview_window("main")
         .ok_or_else(|| error_code("window_not_found", "main window not found"))?;
-
-    // Hide window (stays on current Space — no space switch)
+    let stay_hidden =
+        quick && (!window.is_visible().unwrap_or(false) || window.is_minimized().unwrap_or(false));
     window
         .hide()
         .map_err(|e| error_code("capture_failed", format!("could not hide the window: {e}")))?;
-    std::thread::sleep(std::time::Duration::from_millis(250));
 
-    let tmp_path = "/tmp/screensketch_cap.png";
-    let _ = std::fs::remove_file(tmp_path);
+    let handle = app.clone();
+    let result = tauri::async_runtime::spawn_blocking(move || {
+        if seconds > 0 {
+            timer::wait(&handle, seconds)?;
+        }
+        let tmp = TempPng::new("screensketch_cap");
+        std::thread::sleep(std::time::Duration::from_millis(250));
+        // -m evita que macOS escriba PNG adicionales en equipos con varios monitores.
+        let output = std::process::Command::new("screencapture")
+            .arg(if window_only {
+                "-iW"
+            } else if interactive {
+                "-i"
+            } else {
+                "-xm"
+            })
+            .arg(tmp.path())
+            .output()
+            .map_err(|e| error_code("capture_failed", e))?;
+        if interactive && !tmp.path().exists() {
+            return Err("capture_cancelled".into());
+        }
+        if !output.status.success() {
+            return Err(error_code(
+                "capture_failed",
+                String::from_utf8_lossy(&output.stderr),
+            ));
+        }
+        let bytes = std::fs::read(tmp.path()).map_err(|e| error_code("capture_not_created", e))?;
+        Ok(base64::engine::general_purpose::STANDARD.encode(bytes))
+    })
+    .await;
 
-    std::process::Command::new("screencapture")
-        .args(["-i", tmp_path])
-        .output()
-        .map_err(|e| error_code("capture_failed", format!("screencapture failed to run: {e}")))?;
-
-    // Restore Dock icon on the main thread, then show the window
+    if stay_hidden {
+        return result.map_err(|e| error_code("capture_failed", e))?;
+    }
+    // Restaurar también si se cancela, falla el proceso o termina la tarea con error.
     #[cfg(target_os = "macos")]
-    app.run_on_main_thread(|| set_dock_visible(true))
-        .map_err(|e| error_code("capture_failed", format!("run_on_main_thread failed: {e}")))?;
-
+    if let Err(e) = app.run_on_main_thread(|| set_dock_visible(true)) {
+        eprintln!("Could not restore Dock: {e}");
+    }
     window
         .show()
         .and_then(|()| window.set_focus())
-        .map_err(|e| error_code("capture_failed", format!("could not restore the window: {e}")))?;
-
-    if !std::path::Path::new(tmp_path).exists() {
-        return Err("capture_cancelled".into());
-    }
-
-    let bytes = std::fs::read(tmp_path)
-        .map_err(|e| error_code("capture_failed", format!("could not read the capture: {e}")))?;
-    Ok(base64::engine::general_purpose::STANDARD.encode(bytes))
+        .map_err(|e| {
+            error_code(
+                "capture_failed",
+                format!("could not restore the window: {e}"),
+            )
+        })?;
+    result.map_err(|e| error_code("capture_failed", e))?
 }
 
 // ---------------------------------------------------------------------------
 // Capturar texto: área → OCR → portapapeles
 // ---------------------------------------------------------------------------
 
-/// «Capturar texto» en curso: un segundo ⌃⇧T mientras tanto se ignora.
-static CAPTURING_TEXT: AtomicBool = AtomicBool::new(false);
+/// Exclusión compartida por todos los modos de captura.
+static CAPTURING: AtomicBool = AtomicBool::new(false);
 
 /// Marca tomada de una bandera de «en curso». Se suelta al salir del alcance (Drop),
 /// también si la tarea termina con pánico.
@@ -174,7 +222,7 @@ impl Drop for TempPng {
 /// Si ya hay una captura de texto en curso, no hace nada (sin aviso).
 #[tauri::command]
 async fn capture_text(app: tauri::AppHandle) -> Result<(), String> {
-    let Some(_in_flight) = InFlight::try_acquire(&CAPTURING_TEXT) else {
+    let Some(_in_flight) = InFlight::try_acquire(&CAPTURING) else {
         return Ok(());
     };
 
@@ -320,66 +368,123 @@ fn play_system_sound(name: &str) {
 /// Returns Err("no_image") if the clipboard contains no image.
 #[tauri::command]
 async fn paste_from_clipboard() -> Result<String, String> {
-    let tmp_path = "/tmp/screensketch_paste.png";
-    let _ = std::fs::remove_file(tmp_path);
+    let tmp = TempPng::new("screensketch_paste");
+    let tmp_path = tmp.path();
 
-    let script = format!(
-        r#"
-try
-    set theData to the clipboard as «class PNGf»
-    set fileRef to open for access POSIX file "{tmp_path}" with write permission
-    set eof of fileRef to 0
-    write theData to fileRef
-    close access fileRef
-    return "ok"
-on error
+    let script = r#"
+on run argv
     try
-        set theData to the clipboard as TIFF picture
-        set fileRef to open for access POSIX file "{tmp_path}" with write permission
+        set theData to the clipboard as «class PNGf»
+        set kind to "ok"
+    on error
+        try
+            set theData to the clipboard as TIFF picture
+            set kind to "ok_tiff"
+        on error
+            return "no_image"
+        end try
+    end try
+    set fileRef to open for access POSIX file (item 1 of argv) with write permission
+    try
         set eof of fileRef to 0
         write theData to fileRef
-        close access fileRef
-        return "ok_tiff"
     on error errMsg
-        return "no_image"
+        close access fileRef
+        error errMsg
     end try
-end try
-"#
-    );
-
+    close access fileRef
+    return kind
+end run
+"#;
     let output = std::process::Command::new("osascript")
-        .args(["-e", &script])
+        .args(["-e", script])
+        .arg(tmp_path)
         .output()
-        .map_err(|e| error_code("clipboard_failed", format!("osascript failed to run: {e}")))?;
-
+        .map_err(|e| error_code("clipboard_failed", e))?;
+    if !output.status.success() {
+        return Err(error_code(
+            "clipboard_failed",
+            String::from_utf8_lossy(&output.stderr),
+        ));
+    }
     let result = String::from_utf8_lossy(&output.stdout).trim().to_string();
 
-    if result.starts_with("no_image") || !std::path::Path::new(tmp_path).exists() {
+    if result == "no_image" {
         return Err("no_image".into());
     }
-
     if result == "ok_tiff" {
-        let tiff_path = format!("{tmp_path}.tiff");
-        let _ = std::fs::rename(tmp_path, &tiff_path);
-        std::process::Command::new("sips")
-            .args(["-s", "format", "png", &tiff_path, "--out", tmp_path])
+        let tiff = TempPng(tmp_path.with_extension("tiff"));
+        std::fs::rename(tmp_path, tiff.path()).map_err(|e| error_code("clipboard_failed", e))?;
+        let conversion = std::process::Command::new("sips")
+            .args(["-s", "format", "png"])
+            .arg(tiff.path())
+            .arg("--out")
+            .arg(tmp_path)
             .output()
-            .map_err(|e| error_code("clipboard_failed", format!("sips failed to convert the TIFF: {e}")))?;
-        let _ = std::fs::remove_file(&tiff_path);
+            .map_err(|e| error_code("clipboard_failed", e))?;
+        if !conversion.status.success() {
+            return Err(error_code(
+                "clipboard_failed",
+                String::from_utf8_lossy(&conversion.stderr),
+            ));
+        }
     }
 
-    if !std::path::Path::new(tmp_path).exists() {
-        return Err("no_image".into());
-    }
-
-    let bytes = std::fs::read(tmp_path)
-        .map_err(|e| error_code("clipboard_failed", format!("could not read the pasted image: {e}")))?;
+    let bytes = std::fs::read(tmp_path).map_err(|e| {
+        error_code(
+            "clipboard_failed",
+            format!("could not read the pasted image: {e}"),
+        )
+    })?;
     Ok(base64::engine::general_purpose::STANDARD.encode(bytes))
 }
 
 // ---------------------------------------------------------------------------
 // Export commands
 // ---------------------------------------------------------------------------
+
+#[tauri::command]
+async fn open_project(path: PathBuf) -> Result<String, String> {
+    if path.extension().and_then(|v| v.to_str()) != Some("screensketch")
+        || !path.is_file()
+        || path.metadata().map_err(|_| "invalid_image")?.len() > 128 * 1024 * 1024
+    {
+        return Err("invalid_image".into());
+    }
+    std::fs::read_to_string(path).map_err(|_| "invalid_image".into())
+}
+
+#[tauri::command]
+async fn export_image(path: PathBuf, base64_data: String, format: String) -> Result<(), String> {
+    if !matches!(format.as_str(), "pdf" | "jpeg") {
+        return Err("invalid_image".into());
+    }
+    tauri::async_runtime::spawn_blocking(move || {
+        let tmp = TempPng::new("sketch_export");
+        let out = TempPng::new("sketch_converted");
+        let data = base64::engine::general_purpose::STANDARD
+            .decode(base64_data)
+            .map_err(|_| "invalid_image")?;
+        std::fs::write(tmp.path(), data).map_err(|_| "write_failed")?;
+        let result = std::process::Command::new("sips")
+            .args(["-s", "format", &format])
+            .arg(tmp.path())
+            .arg("--out")
+            .arg(out.path())
+            .output()
+            .map_err(|_| "write_failed")?;
+        if !result.status.success() {
+            return Err("write_failed".into());
+        }
+        let bytes = std::fs::read(out.path()).map_err(|_| "write_failed")?;
+        if !(bytes.starts_with(b"%PDF") || bytes.starts_with(&[255, 216])) {
+            return Err("write_failed".into());
+        }
+        std::fs::write(path, bytes).map_err(|_| "write_failed".to_string())
+    })
+    .await
+    .map_err(|_| "write_failed")?
+}
 
 #[tauri::command]
 async fn save_image(path: String, base64_data: String) -> Result<(), String> {
@@ -397,21 +502,32 @@ async fn copy_to_clipboard(base64_data: String) -> Result<(), String> {
         .decode(&base64_data)
         .map_err(|e| error_code("invalid_image", format!("invalid base64: {e}")))?;
 
-    let tmp_path = "/tmp/screensketch_annotated.png";
-    std::fs::write(tmp_path, &bytes)
-        .map_err(|e| error_code("write_failed", format!("could not write the temporary file: {e}")))?;
+    let tmp = TempPng::new("screensketch_annotated");
+    let tmp_path = tmp.path();
+    std::fs::write(tmp_path, &bytes).map_err(|e| {
+        error_code(
+            "write_failed",
+            format!("could not write the temporary file: {e}"),
+        )
+    })?;
 
-    let script =
-        format!(r#"set the clipboard to (read (POSIX file "{tmp_path}") as «class PNGf»)"#);
-
+    let script = r#"
+on run argv
+    set the clipboard to (read (POSIX file (item 1 of argv)) as «class PNGf»)
+end run
+"#;
     let output = std::process::Command::new("osascript")
-        .args(["-e", &script])
+        .args(["-e", script])
+        .arg(tmp_path)
         .output()
         .map_err(|e| error_code("clipboard_failed", format!("osascript failed to run: {e}")))?;
 
     if !output.status.success() {
         let stderr = String::from_utf8_lossy(&output.stderr);
-        return Err(error_code("clipboard_failed", format!("osascript failed: {stderr}")));
+        return Err(error_code(
+            "clipboard_failed",
+            format!("osascript failed: {stderr}"),
+        ));
     }
     Ok(())
 }
@@ -457,7 +573,9 @@ fn is_allowed_url(url: &str) -> bool {
     // y podrían salir de la cuenta permitida.
     let lower = url.to_ascii_lowercase();
     if !url.starts_with(ALLOWED_URL_PREFIX)
-        || url.chars().any(|c| c.is_whitespace() || c.is_control() || c == '\\')
+        || url
+            .chars()
+            .any(|c| c.is_whitespace() || c.is_control() || c == '\\')
         || url.contains("..")
         || lower.contains("%2e")
         || lower.contains("%5c")
@@ -479,7 +597,10 @@ fn is_allowed_url(url: &str) -> bool {
 #[tauri::command]
 fn open_url(url: String) -> Result<(), String> {
     if !is_allowed_url(&url) {
-        return Err(error_code("url_not_allowed", format!("refused to open {url}")));
+        return Err(error_code(
+            "url_not_allowed",
+            format!("refused to open {url}"),
+        ));
     }
     let mut child = std::process::Command::new("/usr/bin/open")
         .arg(&url)
@@ -505,7 +626,10 @@ fn open_about(app: &tauri::AppHandle) {
 const TRAY_ID: &str = "main";
 
 fn locale_file(app: &tauri::AppHandle) -> Option<PathBuf> {
-    app.path().app_config_dir().ok().map(|dir| dir.join("locale"))
+    app.path()
+        .app_config_dir()
+        .ok()
+        .map(|dir| dir.join("locale"))
 }
 
 /// Idioma guardado por el frontend; si no hay, el del sistema.
@@ -584,8 +708,11 @@ fn build_tray_menu(app: &tauri::AppHandle, locale: Locale) -> tauri::Result<Menu
     let t = i18n::tray_texts(locale);
     MenuBuilder::new(app)
         .item(&MenuItemBuilder::with_id("show", t.show).build(app)?)
-        .item(&MenuItemBuilder::with_id("capture", t.capture_area).build(app)?)
-        .item(&MenuItemBuilder::with_id("capture_text", t.capture_text).build(app)?)
+        .item(&MenuItemBuilder::with_id("capture", shortcuts::hint(t.capture_area, 0)).build(app)?)
+        .item(
+            &MenuItemBuilder::with_id("capture_text", shortcuts::hint(t.capture_text, 1))
+                .build(app)?,
+        )
         .separator()
         .item(&MenuItemBuilder::with_id("about", t.about).build(app)?)
         .separator()
@@ -622,6 +749,15 @@ fn set_locale(app: tauri::AppHandle, locale: String) -> Result<(), String> {
 /// Ítems de la bandeja y del menú de la app (los eventos de ambos llegan acá).
 fn on_menu_event(app: &tauri::AppHandle, event: MenuEvent) {
     match event.id.as_ref() {
+        "scroll_done" => {
+            scroll::finish(false);
+        }
+        "scroll_cancel" => {
+            scroll::finish(true);
+        }
+        "cancel_timer" => {
+            timer::cancel();
+        }
         "show" => {
             // Restore Dock icon before showing the window
             show_window(app);
@@ -646,18 +782,6 @@ fn on_menu_event(app: &tauri::AppHandle, event: MenuEvent) {
 // Global shortcuts
 // ---------------------------------------------------------------------------
 
-fn capture_area_shortcut() -> Shortcut {
-    Shortcut::new(Some(Modifiers::CONTROL | Modifiers::SHIFT), Code::KeyC)
-}
-
-fn capture_text_shortcut() -> Shortcut {
-    Shortcut::new(Some(Modifiers::CONTROL | Modifiers::SHIFT), Code::KeyT)
-}
-
-// ---------------------------------------------------------------------------
-// Entry point
-// ---------------------------------------------------------------------------
-
 fn main() {
     tauri::Builder::default()
         .plugin(tauri_plugin_shell::init())
@@ -669,14 +793,21 @@ fn main() {
                     if event.state() != ShortcutState::Pressed {
                         return;
                     }
+                    if shortcuts::recording() {
+                        let _ = app.emit("shortcut-conflict", ());
+                        return;
+                    }
                     // ── FIX: do NOT show/focus the window here.
                     // Showing the window would force macOS to switch to the
                     // app's Space before the capture runs, ruining the screenshot.
                     // capture_area / capture_text hide the window (already on
                     // current space), capture, then restore it.
-                    if shortcut == &capture_area_shortcut() {
+                    if shortcuts::matches(shortcut, 0) {
+                        if scroll::finish(false) || timer::cancel() {
+                            return;
+                        }
                         let _ = app.emit("trigger-capture-area", ());
-                    } else if shortcut == &capture_text_shortcut() {
+                    } else if shortcuts::matches(shortcut, 1) {
                         tauri::async_runtime::spawn(capture_text(app.clone()));
                     }
                 })
@@ -684,10 +815,6 @@ fn main() {
         )
         .on_menu_event(on_menu_event)
         .setup(|app| {
-            // ── Global shortcuts: Ctrl+Shift+C (área), Ctrl+Shift+T (texto) ─
-            app.global_shortcut().register(capture_area_shortcut())?;
-            app.global_shortcut().register(capture_text_shortcut())?;
-
             // ── Menú de la app y bandeja, en el idioma guardado o el del sistema ─
             let handle = app.handle();
             let locale = initial_locale(handle);
@@ -710,6 +837,9 @@ fn main() {
                         ..
                     } = event
                     {
+                        if scroll::active() || timer::cancel() {
+                            return;
+                        }
                         let app = tray.app_handle();
                         if let Some(win) = app.get_webview_window("main") {
                             if win.is_visible().unwrap_or(false) {
@@ -738,7 +868,16 @@ fn main() {
             }
         })
         .invoke_handler(tauri::generate_handler![
+            shortcuts::set_shortcuts,
+            shortcuts::recording_shortcut,
+            scroll::capture_scroll,
+            capture_window,
+            quick_copy,
+            open_project,
+            export_image,
             capture_fullscreen,
+            capture_timed,
+            import::import_image,
             capture_area,
             capture_text,
             paste_from_clipboard,

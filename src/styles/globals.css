@@ -8,55 +8,55 @@
 ──────────────────────────────────────────────── */
 :root {
   --radius: 0.75rem;
-  --background: #F3F4F6;
-  --toolbar: #FAFAFB;
-  --card: #FFFFFF;
-  --card-foreground: #111827;
-  --popover: #FFFFFF;
-  --popover-foreground: #111827;
-  --foreground: #111827;
-  --muted: #F3F4F6;
-  --muted-foreground: #5F6673;
-  --secondary: #F3F4F6;
-  --secondary-foreground: #111827;
-  --accent: #F3F4F6;
-  --accent-foreground: #111827;
-  --destructive: #DC2626;
-  --destructive-solid: #DC2626;
-  --border: #E5E7EB;
-  --input: #E5E7EB;
-  --icon: #4B5563;
-  --primary: #4F46E5;
-  --primary-foreground: #FFFFFF;
-  --ring: #4F46E5;
-  --accent-soft: #EEF0FF;
-  --accent-strong: #4F46E5;
+  --background: #FFF7EE;
+  --toolbar: #FFFBF5;
+  --card: #FFFBF5;
+  --card-foreground: #39332F;
+  --popover: #FFFBF5;
+  --popover-foreground: #39332F;
+  --foreground: #39332F;
+  --muted: #F4ECE5;
+  --muted-foreground: #665A53;
+  --secondary: #F4ECE5;
+  --secondary-foreground: #39332F;
+  --accent: #DDF3EA;
+  --accent-foreground: #244A3F;
+  --destructive: #BB2828;
+  --destructive-solid: #C22D2D;
+  --border: #E8DBD2;
+  --input: #E8DBD2;
+  --icon: #514740;
+  --primary: #FFADA4;
+  --primary-foreground: #572821;
+  --ring: #AD453D;
+  --accent-soft: #FFDCD4;
+  --accent-strong: #85352E;
 }
 
 .dark {
-  --background: #18191D;
-  --toolbar: #1E1F24;
-  --card: #222429;
-  --card-foreground: #F2F3F5;
-  --popover: #222429;
-  --popover-foreground: #F2F3F5;
-  --foreground: #F2F3F5;
-  --muted: #2C2E34;
-  --muted-foreground: #8A909B;
-  --secondary: #2C2E34;
-  --secondary-foreground: #F2F3F5;
-  --accent: #2C2E34;
-  --accent-foreground: #F2F3F5;
-  --destructive: #F87171;
-  --destructive-solid: #DC2626;
-  --border: #2E3036;
-  --input: #2E3036;
-  --icon: #A1A7B3;
-  --primary: #5A57E8;
-  --primary-foreground: #FFFFFF;
-  --ring: #5A57E8;
-  --accent-soft: rgba(124,128,255,.18);
-  --accent-strong: #A5A8FF;
+  --background: #282421;
+  --toolbar: #302A28;
+  --card: #39312C;
+  --card-foreground: #FFF7EF;
+  --popover: #39312C;
+  --popover-foreground: #FFF7EF;
+  --foreground: #FFF7EF;
+  --muted: #453B36;
+  --muted-foreground: #CCBFB7;
+  --secondary: #453B36;
+  --secondary-foreground: #FFF7EF;
+  --accent: #29453D;
+  --accent-foreground: #E4F9EF;
+  --destructive: #FF938A;
+  --destructive-solid: #C22D2D;
+  --border: #554940;
+  --input: #554940;
+  --icon: #E6D9CE;
+  --primary: #FFB6AB;
+  --primary-foreground: #532820;
+  --ring: #FFB6AB;
+  --accent-soft: #613B34;
+  --accent-strong: #FFD4CB;
 }
 
 @theme inline {
@@ -126,12 +126,9 @@ body {
 
 .canvas-viewport {
   display: flex;
-  align-items: center;
-  justify-content: center;
   width: 100%;
   height: 100%;
   overflow: auto;
-  @apply bg-background;
   padding: 24px;
 }
 
@@ -140,7 +137,7 @@ body {
 .canvas-shadow {
   box-shadow:
     0 1px 2px rgba(0, 0, 0, 0.05),
-    0 10px 28px rgba(15, 23, 42, 0.10);
+    0 10px 28px rgba(74, 46, 31, 0.13);
   border-radius: 8px;
   overflow: hidden;
   line-height: 0; /* kills phantom bottom gap */
@@ -152,7 +149,7 @@ body {
   -webkit-user-select: text;
 }
 [data-testid="text-layer"] ::selection {
-  background: color-mix(in oklab, var(--primary) 35%, transparent);
+  background: color-mix(in oklab, var(--accent-strong) 35%, transparent);
   color: transparent;
 }
 
@@ -161,4 +158,36 @@ body {
     animation-duration: 0.01ms !important;
     transition-duration: 0.01ms !important;
   }
+}
+
+.sketch-dock {
+  box-shadow: 0 8px 20px rgba(87, 61, 50, 0.16), 0 1px 3px rgba(44, 32, 26, 0.08);
+}
+
+@media (max-width: 1250px) {
+  .sketch-dock {
+    margin-right: 162px;
+  }
+  .sketch-dock nav button {
+    width: 29px;
+  }
+  .sketch-dock [role="group"] {
+    gap: 6px;
+  }
+}
+
+@media (max-width: 1050px) {
+  .sketch-dock {gap: 8px;}
+  .sketch-dock nav {gap: 0;}
+  .sketch-dock nav button {width: 27px;}
+  .sketch-dock [role="group"] {gap: 5px;}
+  .sketch-dock [role="radiogroup"] button {width: 24px;}
+  .sketch-dock aside {padding-left: 8px;}
+}
+.sketch-dock aside, .sketch-dock aside > div { gap: 6px; }
+
+/* Fabric controla el tamaño interno. Solo la presentación cambia al hacer zoom. */
+.canvas-shadow, .canvas-shadow canvas {
+  width: 100% !important;
+  height: 100% !important;
 }

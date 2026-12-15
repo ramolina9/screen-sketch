@@ -1,4 +1,4 @@
-import { renderHook } from "@testing-library/react";
+import { act, renderHook } from "@testing-library/react";
 import { fireEvent } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { useShortcuts } from "./useShortcuts";
@@ -21,6 +21,25 @@ describe("useShortcuts", () => {
     const notPrevented = fireEvent.keyDown(window, { key: "s", metaKey: true });
     expect(h.onSave).toHaveBeenCalledTimes(1);
     expect(notPrevented).toBe(false);
+  });
+
+  it.each([["c", "crop"], ["n", "step"], ["b", "redact"]])("activa %s sin modificadores", (key, tool) => {
+    renderHook(() => useShortcuts(handlers()));
+    fireEvent.keyDown(window, { key });
+    expect(useEditorStore.getState().tool).toBe(tool);
+  });
+
+  it("no exporta la imagen completa mientras se previsualiza un recorte", () => {
+    const h = handlers();
+    useEditorStore.setState({ cropDraft: { x: .1, y: .1, width: .7, height: .7 } });
+    renderHook(() => useShortcuts(h));
+    fireEvent.keyDown(window, { key: "c", metaKey: true });
+    fireEvent.keyDown(window, { key: "c", metaKey: true, shiftKey: true });
+    fireEvent.keyDown(window, { key: "s", metaKey: true });
+    expect(h.onCopy).not.toHaveBeenCalled();
+    expect(h.onCopyAllText).not.toHaveBeenCalled();
+    expect(h.onSave).not.toHaveBeenCalled();
+    act(() => useEditorStore.setState({ cropDraft: null }));
   });
 
   it("⌘C copia", () => {

@@ -57,3 +57,16 @@ describe("useImageText", () => {
     expect(invoke).not.toHaveBeenCalled();
   });
 });
+
+it("descarta el OCR del original cuando ya está activo el recorte", async () => {
+  let finish!: (value: unknown) => void;
+  invoke.mockImplementationOnce(() => new Promise((resolve) => { finish = resolve; }))
+    .mockResolvedValueOnce([{ ...line, text: "Recorte" }]);
+  renderHook(() => useImageText());
+  act(() => useEditorStore.getState().setImageData("data:image/png;base64,ORIGINAL"));
+  act(() => useEditorStore.setState({ croppedSource: "data:image/png;base64,CROP" }));
+  await waitFor(() => expect(useEditorStore.getState().textStatus).toBe("ready"));
+  expect(invoke).toHaveBeenLastCalledWith("recognize_text", { base64Png: "CROP" });
+  await act(async () => finish([line]));
+  expect(useEditorStore.getState().textLines.map(l => l.text)).toEqual(["Recorte"]);
+});

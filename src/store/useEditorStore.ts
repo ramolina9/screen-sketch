@@ -1,12 +1,27 @@
+import type { CaptureRecord } from "./captureHistory";
 import { create } from 'zustand';
-import { Tool, PALETTE_COLORS, TextLine, NormRect } from '../types';
+import { usePrefs } from "./preferences";
+import { Tool, palettes, TextLine, NormRect } from '../types';
 
 interface EditorState {
   tool: Tool;
   color: string;
   strokeWidth: number;
+  captureId: string;
+  resume: CaptureRecord | null;
+  archiveFn: (() => CaptureRecord | null) | null;
   imageData: string | null;
+  croppedSource: string | null;
+  nextStep: number;
+  cropDraft: NormRect | null;
   imageInfo: { width: number; height: number; capturedAt: Date } | null;
+  snapshot: string;
+  savedSnapshot: string;
+  restoring: boolean;
+  saving: boolean;
+  pendingImage: string | null | undefined;
+  canUndo: boolean;
+  canRedo: boolean;
   isCapturing: boolean;
   isTextEditing: boolean;
   /** Texto reconocido en la imagen actual (se lee en segundo plano al cargarla). */
@@ -20,7 +35,7 @@ interface EditorState {
   setTool: (tool: Tool) => void;
   setColor: (color: string) => void;
   setStrokeWidth: (width: number) => void;
-  setImageData: (data: string | null) => void;
+  setImageData: (data: string | null, resume?: CaptureRecord) => void;
   setImageSize: (width: number, height: number) => void;
   setIsCapturing: (capturing: boolean) => void;
   setIsTextEditing: (editing: boolean) => void;
@@ -36,10 +51,23 @@ interface EditorState {
 
 export const useEditorStore = create<EditorState>((set) => ({
   tool: 'arrow',
-  color: PALETTE_COLORS[0].value,
+  color: palettes[usePrefs.getState().palette][usePrefs.getState().swatch].value,
   strokeWidth: 3.5,
+  captureId: "",
+  resume: null,
+  archiveFn: null,
   imageData: null,
+  croppedSource: null,
+  cropDraft: null,
+  nextStep: 1,
   imageInfo: null,
+  snapshot: "",
+  savedSnapshot: "",
+  restoring: false,
+  saving: false,
+  pendingImage: undefined,
+  canUndo: false,
+  canRedo: false,
   isCapturing: false,
   isTextEditing: false,
   textLines: [],
@@ -48,15 +76,28 @@ export const useEditorStore = create<EditorState>((set) => ({
   aboutOpen: false,
   exportCanvasFn: null,
   
-  setTool: (tool) => set({ tool }),
+  setTool: (tool) => set({ tool, cropDraft: null }),
   setColor: (color) => set({ color }),
   setStrokeWidth: (strokeWidth) => set({ strokeWidth }),
   // La misma imagen no recarga el lienzo ni vuelve a leer el texto: no hay nada que resetear
   // (y borrar los pixelados dejaría su texto a la vista cuando llegue la lectura en curso).
-  setImageData: (imageData) =>
-    set((s) => imageData === s.imageData ? {} : {
+  setImageData: (imageData, resume) =>
+    set((s) => imageData === s.imageData && !resume ? {} : {
+      captureId: resume?.id ?? (imageData ? crypto.getRandomValues(new Uint32Array(4)).join("-") : ""),
+      resume: resume ?? null,
+      archiveFn: null,
       imageData,
-      imageInfo: imageData === null ? null : { width: 0, height: 0, capturedAt: new Date() },
+      croppedSource: null,
+      cropDraft: null,
+      nextStep: 1,
+      snapshot: "",
+      savedSnapshot: resume?.savedSnapshot ?? "",
+      restoring: !!resume,
+      pendingImage: undefined,
+      canUndo: false,
+      canRedo: false,
+      isTextEditing: false,
+      imageInfo: imageData === null ? null : { width: 0, height: 0, capturedAt: new Date(resume?.capturedAt ?? Date.now()) },
       textLines: [],
       textStatus: imageData ? 'reading' : 'idle',
       pixelatedRects: [],
@@ -67,7 +108,7 @@ export const useEditorStore = create<EditorState>((set) => ({
   setIsTextEditing: (isTextEditing) => set({ isTextEditing }),
   setText: (forImage, lines) =>
     set((s) => {
-      if (forImage !== s.imageData) return {};
+      if (forImage !== (s.croppedSource ?? s.imageData)) return {};
       return lines ? { textLines: lines, textStatus: 'ready' } : { textLines: [], textStatus: 'error' };
     }),
   setPixelatedRects: (pixelatedRects) => set({ pixelatedRects }),

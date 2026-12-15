@@ -1,83 +1,76 @@
-import { useEffect } from 'react';
-import { useEditorStore } from '../store/useEditorStore';
-import { Tool } from '../types';
-import { toast } from 'sonner';
-import { copyText, getLayerSelection, markKeyboardCopy } from '../lib/textCopy';
-import { errorMessage, textCopiedMessage } from '../lib/feedback';
+import { useEffect } from "react";
+import { useEditorStore } from "../store/useEditorStore";
+import { actions, chord, useKeys } from "../store/preferences";
+import { TOOL_DEFINITIONS } from "../types";
+import { toast } from "sonner";
+import { copyText, getLayerSelection, markKeyboardCopy } from "../lib/textCopy";
+import { errorMessage, textCopiedMessage } from "../lib/feedback";
 
 interface ShortcutHandlers {
   onCopy: () => void;
   onCopyAllText: () => void;
   onPaste: () => void;
+  onOpen?: () => void;
+  onOcr?: () => void;
   onSave: () => void;
 }
 
-const TOOL_KEYS: Record<string, Tool> = {
-  v: "select", a: "arrow", r: "rect",
-  h: "highlight", t: "text", p: "pen", x: "pixelate",
-};
-
-export function useShortcuts({ onCopy, onCopyAllText, onPaste, onSave }: ShortcutHandlers) {
+export function useShortcuts({ onCopy, onCopyAllText, onPaste, onOpen, onOcr, onSave }: ShortcutHandlers) {
+  const keys = useKeys();
   const { imageData, isTextEditing, setTool } = useEditorStore();
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.target instanceof HTMLInputElement) return;
-      const cmdOrCtrl = e.metaKey || e.ctrlKey;
-      const key = e.key.toLowerCase();
-
-      // Undo — always allowed even during text editing
-      if (cmdOrCtrl && key === "z") {
-        window.dispatchEvent(new CustomEvent(e.shiftKey ? "canvas-redo" : "canvas-undo"));
+      const state = useEditorStore.getState();
+      if (state.pendingImage !== undefined || state.isCapturing || state.saving || state.restoring) return;
+      if (e.target instanceof HTMLInputElement || document.querySelector('[role="dialog"]')) return;
+      if (e.target instanceof Element && e.target.closest('[role="menu"], select, [contenteditable=true]'))
+        return;
+      const key = chord(e);
+      const action =
+        actions.find((a) => keys[a] === key) ??
+        (e.ctrlKey && !e.metaKey ? actions.find((a) => keys[a] === key.replace("⌃", "⌘")) : undefined);
+      if (!action || action.endsWith("Global") || action === "delete") return;
+      if (state.cropDraft && ["save", "copy", "copyAllText", "ocr"].includes(action)) {
+        e.preventDefault();
+        return;
+      }
+      if (action === "undo" || action === "redo") {
+        e.preventDefault();
+        window.dispatchEvent(new CustomEvent("canvas-" + action));
+        return;
+      }
+      if (isTextEditing) return;
+      e.preventDefault();
+      if (action === "open") return onOpen?.();
+      if (action === "paste") return onPaste();
+      if (!imageData) return;
+      if (action === "ocr") return onOcr?.();
+      if (action === "save") return onSave();
+      if (action === "copyAllText") return onCopyAllText();
+      if (action === "copy") {
+        const marked = getLayerSelection();
+        if (marked) {
+          markKeyboardCopy();
+          copyText(marked)
+            .then(() => toast.success(textCopiedMessage()))
+            .catch((err) => {
+              const msg = errorMessage("copyText", err);
+              if (msg) toast.error(msg, { id: "copyText" });
+            });
+          return;
+        }
+        onCopy();
         return;
       }
 
-      // Skip clipboard/save shortcuts while a text object is being edited
-      if (!isTextEditing) {
-        if (cmdOrCtrl && key === "c" && imageData) {
-          if (e.shiftKey) {
-            e.preventDefault();
-            onCopyAllText();
-            return;
-          }
-          // Texto marcado en la capa (con Seleccionar): copia ese texto y no la imagen. Se escribe
-          // acá y se previene el default, sin depender del evento `copy` nativo de WKWebView.
-          e.preventDefault();
-          const marked = getLayerSelection();
-          if (marked) {
-            markKeyboardCopy();
-            copyText(marked)
-              .then(() => toast.success(textCopiedMessage()))
-              .catch((err) => {
-                const msg = errorMessage("copyText", err);
-                if (msg) toast.error(msg, { id: "copyText" });
-              });
-            return;
-          }
-          onCopy();
-          return;
-        }
-        if (cmdOrCtrl && key === "v") {
-          e.preventDefault();
-          onPaste();
-          return;
-        }
-        if (cmdOrCtrl && key === "s" && imageData) {
-          e.preventDefault();
-          onSave();
-          return;
-        }
-      }
-
-      // Single-letter tool shortcuts
-      if (isTextEditing || cmdOrCtrl || !imageData) return;
-      if (e.target instanceof Element && e.target.closest('[role="dialog"], [role="menu"]')) return;
-      const next = TOOL_KEYS[key];
-      if (next) setTool(next);
+      const tool = TOOL_DEFINITIONS.find((t) => t.id === action);
+      if (tool) setTool(tool.id);
+      else window.dispatchEvent(new CustomEvent("canvas-" + action));
     };
 
     const onNativePaste = (e: ClipboardEvent) => {
-      if (isTextEditing) return;
+      if (isTextEditing || document.querySelector('[role="dialog"]')) return;
       e.preventDefault();
       onPaste();
     };
@@ -88,5 +81,5 @@ export function useShortcuts({ onCopy, onCopyAllText, onPaste, onSave }: Shortcu
       window.removeEventListener("keydown", onKey);
       window.removeEventListener("paste", onNativePaste);
     };
-  }, [imageData, isTextEditing, onCopy, onCopyAllText, onPaste, onSave, setTool]);
+  }, [keys, imageData, isTextEditing, onCopy, onCopyAllText, onPaste, onOpen, onOcr, onSave, setTool]);
 }

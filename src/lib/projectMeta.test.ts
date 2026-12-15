@@ -135,11 +135,11 @@ const licenses: { js: Pkg[]; rust: Pkg[] } = existsSync(licensesPath)
   : { js: [], rust: [] };
 
 describe("metadatos del proyecto", () => {
-  it("package.json, Cargo.toml y tauri.conf.json tienen la misma version 1.0.0", () => {
+  it("package.json, Cargo.toml y tauri.conf.json tienen la misma version 1.1.0", () => {
     const pkg = JSON.parse(read("package.json")).version;
     const cargo = read("src-tauri/Cargo.toml").match(/^version\s*=\s*"([^"]+)"/m)?.[1];
     const tauri = JSON.parse(read("src-tauri/tauri.conf.json")).version;
-    expect([pkg, cargo, tauri]).toEqual(["1.0.0", "1.0.0", "1.0.0"]);
+    expect([pkg, cargo, tauri]).toEqual(["1.1.0", "1.1.0", "1.1.0"]);
   });
 
   it("appInfo expone los datos del proyecto", () => {

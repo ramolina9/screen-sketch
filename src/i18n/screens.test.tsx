@@ -79,10 +79,10 @@ describe("pantallas traducidas", () => {
     panel();
     render(<TooltipProvider><ToolRail /></TooltipProvider>);
     expect(screen.getByRole("heading", { name: "Flecha" })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Rojo" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Durazno" })).toBeInTheDocument();
     setLocale("en");
     expect(screen.getByRole("heading", { name: "Arrow" })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Red" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Peach" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Pen" })).toBeInTheDocument();
     expect(screen.getByText("Click and drag to draw an arrow")).toBeInTheDocument();
   });

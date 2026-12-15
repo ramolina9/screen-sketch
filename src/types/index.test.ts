@@ -24,10 +24,10 @@ describe("textos de herramientas y colores", () => {
   });
   it("sigue el idioma activo", () => {
     expect(toolHint("select")).toBe("Haz clic para seleccionar · Arrastra para mover · Supr para eliminar");
-    expect(colorName("#FF3B30")).toBe("Rojo");
+    expect(colorName("#FFBB90")).toBe("Durazno");
     useLocaleStore.getState().setPreference("en");
     expect(toolLabel("arrow")).toBe("Arrow");
-    expect(colorName("#FF3B30")).toBe("Red");
+    expect(colorName("#FFBB90")).toBe("Peach");
     useLocaleStore.getState().setPreference("pt");
     expect(toolLabel("pen")).toBe("Caneta");
   });

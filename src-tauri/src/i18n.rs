@@ -54,6 +54,7 @@ impl Locale {
 
 /// Textos del menú de la bandeja. Los atajos van con símbolos de macOS, iguales en todos los idiomas.
 pub struct TrayTexts {
+    pub cancel_timer: &'static str,
     pub show: &'static str,
     pub capture_area: &'static str,
     pub capture_text: &'static str,
@@ -64,6 +65,7 @@ pub struct TrayTexts {
 pub fn tray_texts(locale: Locale) -> TrayTexts {
     match locale {
         Locale::Es => TrayTexts {
+            cancel_timer: "Cancelar temporizador  ⌃⇧C",
             show: "Mostrar Screen Sketch",
             capture_area: "Capturar área  ⌃⇧C",
             capture_text: "Capturar texto  ⌃⇧T",
@@ -71,6 +73,7 @@ pub fn tray_texts(locale: Locale) -> TrayTexts {
             quit: "Salir",
         },
         Locale::En => TrayTexts {
+            cancel_timer: "Cancel timer  ⌃⇧C",
             show: "Show Screen Sketch",
             capture_area: "Capture area  ⌃⇧C",
             capture_text: "Capture text  ⌃⇧T",
@@ -78,6 +81,7 @@ pub fn tray_texts(locale: Locale) -> TrayTexts {
             quit: "Quit",
         },
         Locale::Pt => TrayTexts {
+            cancel_timer: "Cancelar temporizador  ⌃⇧C",
             show: "Mostrar o Screen Sketch",
             capture_area: "Capturar área  ⌃⇧C",
             capture_text: "Capturar texto  ⌃⇧T",
@@ -256,7 +260,7 @@ mod tests {
     fn todos_los_idiomas_tienen_todos_los_textos() {
         for l in ALL {
             let t = tray_texts(l);
-            for s in [t.show, t.capture_area, t.capture_text, t.about, t.quit] {
+            for s in [t.show, t.capture_area, t.capture_text, t.cancel_timer, t.about, t.quit] {
                 assert!(!s.trim().is_empty(), "{l:?}: texto de bandeja vacío");
             }
             let m = app_menu_texts(l);

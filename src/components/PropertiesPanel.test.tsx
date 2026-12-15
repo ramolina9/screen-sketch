@@ -5,14 +5,14 @@ import { useEditorStore } from "@/store/useEditorStore";
 import { toolHint } from "@/types";
 
 beforeEach(() => {
-  useEditorStore.setState({ tool: "arrow", color: "#FF3B30", strokeWidth: 3.5, textLines: [], textStatus: "idle", pixelatedRects: [] });
+  useEditorStore.setState({ tool: "arrow", color: "#F18E85", strokeWidth: 3.5, textLines: [], textStatus: "idle", pixelatedRects: [] });
 });
 
 describe("PropertiesPanel", () => {
   it("muestra nombre, color, grosor, pista y atajo para la flecha", () => {
     render(<PropertiesPanel onCopyAllText={vi.fn()} />);
     expect(screen.getByRole("heading", { name: "Flecha" })).toBeInTheDocument();
-    expect(within(screen.getByRole("group", { name: "Color" })).getAllByRole("button")).toHaveLength(8);
+    expect(within(screen.getByRole("group", { name: "Color" })).getAllByRole("button")).toHaveLength(10);
     expect(within(screen.getByRole("radiogroup", { name: "Grosor" })).getAllByRole("radio")).toHaveLength(4);
     expect(screen.getByText(toolHint("arrow"))).toBeInTheDocument();
     expect(screen.getByText("Atajo")).toBeInTheDocument();
@@ -21,8 +21,8 @@ describe("PropertiesPanel", () => {
 
   it("cambia el color al hacer clic en una muestra", () => {
     render(<PropertiesPanel onCopyAllText={vi.fn()} />);
-    fireEvent.click(screen.getByRole("button", { name: "Azul" }));
-    expect(useEditorStore.getState().color).toBe("#007AFF");
+    fireEvent.click(screen.getByRole("button", { name: "Celeste" }));
+    expect(useEditorStore.getState().color).toBe("#87C9E4");
   });
 
   it("cambia el grosor al elegir una opción", () => {
@@ -33,8 +33,8 @@ describe("PropertiesPanel", () => {
 
   it("marca el color activo con aria-pressed", () => {
     render(<PropertiesPanel onCopyAllText={vi.fn()} />);
-    expect(screen.getByRole("button", { name: "Rojo" })).toHaveAttribute("aria-pressed", "true");
-    expect(screen.getByRole("button", { name: "Azul" })).toHaveAttribute("aria-pressed", "false");
+    expect(screen.getByRole("button", { name: "Coral" })).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByRole("button", { name: "Celeste" })).toHaveAttribute("aria-pressed", "false");
   });
 
   it("resaltado: color sin grosor", () => {
@@ -44,11 +44,22 @@ describe("PropertiesPanel", () => {
     expect(screen.queryByRole("radiogroup", { name: "Grosor" })).not.toBeInTheDocument();
   });
 
-  it("pixelar: solo pista y atajo", () => {
+  it("el contorno se guarda por herramienta", () => {
+    render(<PropertiesPanel onCopyAllText={vi.fn()} />);
+    const toggle = () => screen.getByRole("button", {name:"Contorno blanco"});
+    expect(toggle()).toHaveAttribute("aria-pressed","true");
+    fireEvent.click(toggle());
+    expect(toggle()).toHaveAttribute("aria-pressed","false");
+    expect(screen.getByRole("button",{name:"Paleta de colores"})).toBeInTheDocument();
+    fireEvent.click(toggle());
+  });
+
+  it("pixelar: tamaño, pista y atajo", () => {
     useEditorStore.setState({ tool: "pixelate" });
     render(<PropertiesPanel onCopyAllText={vi.fn()} />);
     expect(screen.queryByRole("group", { name: "Color" })).not.toBeInTheDocument();
     expect(screen.queryByRole("radiogroup", { name: "Grosor" })).not.toBeInTheDocument();
+    expect(screen.getByRole("combobox", {name:"Tamaño del píxel"})).toHaveValue("6");
     expect(screen.getByText(toolHint("pixelate"))).toBeInTheDocument();
   });
 

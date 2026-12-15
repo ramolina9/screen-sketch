@@ -1,23 +1,29 @@
-import { Clipboard, Crop, Monitor } from "lucide-react";
+import { useKeys } from "@/store/preferences";
+import { Clipboard, Crop, ImagePlus, Monitor } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useEditorStore } from "@/store/useEditorStore";
 import { useT } from "@/i18n";
 
 interface WelcomeScreenProps {
+  extras?: import("@/types").ExtraActions;
   onCaptureFullscreen: () => void;
   onCaptureArea: () => void;
   onPaste: () => void;
 }
 
 export default function WelcomeScreen({
-  onCaptureFullscreen, onCaptureArea, onPaste,
+  extras,
+  onCaptureFullscreen,
+  onCaptureArea,
+  onPaste,
 }: WelcomeScreenProps) {
   const isCapturing = useEditorStore((s) => s.isCapturing);
   const m = useT();
+  const keys = useKeys();
 
   return (
-    <div className="flex flex-1 flex-col items-center justify-center gap-10 bg-background select-none">
+    <div className="flex flex-1 flex-col items-center justify-center gap-5 select-none">
       <div className="flex flex-col items-center text-center">
         <img src="/app-icon.png" alt="" width={112} height={112} className="size-28" draggable={false} />
         <h1 className="mt-4 text-[22px] font-semibold text-foreground">Screen Sketch</h1>
@@ -25,23 +31,77 @@ export default function WelcomeScreen({
       </div>
 
       <div className="flex gap-4">
-        <ActionCard icon={Crop} label={m.welcome.selectArea} shortcut="⌃⇧C" primary
-          disabled={isCapturing} onClick={onCaptureArea} />
-        <ActionCard icon={Monitor} label={m.common.fullscreen}
-          disabled={isCapturing} onClick={onCaptureFullscreen} />
-        <ActionCard icon={Clipboard} label={m.common.pasteImage} shortcut="⌘V"
-          disabled={isCapturing} onClick={onPaste} />
+        <ActionCard
+          icon={Crop}
+          label={m.welcome.selectArea}
+          shortcut={keys.captureAreaGlobal}
+          primary
+          disabled={isCapturing}
+          onClick={onCaptureArea}
+        />
+        <ActionCard
+          icon={Monitor}
+          label={m.common.fullscreen}
+          disabled={isCapturing}
+          onClick={onCaptureFullscreen}
+        />
+        <ActionCard
+          icon={Clipboard}
+          label={m.common.pasteImage}
+          shortcut={keys.paste}
+          disabled={isCapturing}
+          onClick={onPaste}
+        />
       </div>
 
+      <button
+        disabled={isCapturing}
+        onClick={extras?.open}
+        className="flex w-[632px] hover:bg-card items-center justify-center gap-2 rounded-xl border border-dashed border-icon/35 bg-card/50 py-4 text-sm text-muted-foreground"
+      >
+        <ImagePlus className="size-5" aria-hidden />
+        {m.drop.hint}
+      </button>
+      {extras && (
+        <div className="flex gap-2 text-sm">
+          {(["open", "window", "scroll"] as const).map((a) => (
+            <button
+              key={a}
+              disabled={isCapturing}
+              onClick={extras[a]}
+              className="rounded-full border bg-card px-4 py-2 hover:bg-accent-soft"
+            >
+              {m.extra[a]}
+            </button>
+          ))}
+        </div>
+      )}
+
       <p className="h-5 text-xs text-muted-foreground">
-        {isCapturing ? m.common.capturing : m.welcome.shortcutsHint}
+        {isCapturing
+          ? m.common.capturing
+          : m.welcome.shortcutsHint.replace(
+              /⌃⇧C|⌃⇧T|⌘V|⌘Z/g,
+              (k) =>
+                ({
+                  "⌃⇧C": keys.captureAreaGlobal,
+                  "⌃⇧T": keys.captureTextGlobal,
+                  "⌘V": keys.paste,
+                  "⌘Z": keys.undo,
+                })[k]!,
+            )}
       </p>
     </div>
   );
 }
 
 function ActionCard({
-  icon: Icon, label, shortcut, primary = false, disabled, onClick,
+  icon: Icon,
+  label,
+  shortcut,
+  primary = false,
+  disabled,
+  onClick,
 }: {
   icon: LucideIcon;
   label: string;
@@ -66,7 +126,13 @@ function ActionCard({
     >
       <Icon className="size-6" aria-hidden />
       <span>{label}</span>
-      <span aria-hidden className={cn("h-4 text-xs", primary ? "text-primary-foreground" : "text-muted-foreground group-hover:text-foreground")}>
+      <span
+        aria-hidden
+        className={cn(
+          "h-4 text-xs",
+          primary ? "text-primary-foreground" : "text-muted-foreground group-hover:text-foreground",
+        )}
+      >
         {shortcut}
       </span>
     </button>

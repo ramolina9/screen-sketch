@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="es">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Screen Sketch · Prueba de desplazamiento</title>
+<style>
+* {box-sizing:border-box}
+body {margin:32px auto;max-width:880px;padding:0 24px;background:#fff8ed;color:#283d37;font:16px/1.45 system-ui}
+h1 {font-size:23px;margin:0}
+p {margin:10px 0}
+button {cursor:pointer;font:inherit;color:inherit;border:1px solid #c7dbd4;border-radius:24px;padding:8px 16px;background:white}
+button:first-of-type {background:#aee8d2}
+#panel {height:480px;overflow:auto;margin:16px 0;outline:3px solid #efaa91;scrollbar-width:none}
+#panel::-webkit-scrollbar {display:none}
+.row {display:grid;grid-template-columns:1fr 1fr 1fr;padding:0 24px;line-height:48px;height:48px;background:white;font-family:ui-monospace,monospace}
+.row:nth-child(even){background:#e2f4ed}
+output {padding:0 12px;font-weight:600}
+</style>
+<h1>Screen Sketch · Verificación de filas</h1>
+<p>En la pantalla principal, elegí «Captura con desplazamiento». Marcá el interior del marco naranja. Iniciá la captura y volvé acá para avanzar automáticamente o desplazarte con el trackpad.</p>
+<button id="go">Avanzar 4 filas por vez</button>
+<button id="reset">Volver al inicio</button>
+<output id="status"></output>
+<div id="panel"></div>
+<p>Al llegar a la fila 050, finalizá con el atajo de área (⌃⇧C por defecto). Verificá que estén las filas 001 a 050 en orden, sin saltos ni repeticiones.</p>
+<script>
+const panel=document.querySelector("#panel"),statusText=document.querySelector("#status");
+for(let i=1;i<=50;i++){
+ const row=document.createElement("div");
+ row.className="row";
+ for(const text of ["Fila "+String(i).padStart(3,"0"),"Ref. "+(1037+31*i*i),(i*2.46).toFixed(2)]){
+  const cell=document.createElement("span");cell.textContent=text;row.append(cell);
+ }
+ panel.append(row);
+}
+let timer;
+function reset(){
+ clearInterval(timer);panel.scrollTop=0;statusText.textContent="";document.querySelector("#go").disabled=false;
+}
+document.querySelector("#reset").onclick=reset;
+document.querySelector("#go").onclick=()=>{
+ reset();document.querySelector("#go").disabled=true;
+ timer=setInterval(()=>{
+   panel.scrollTop+=192;
+   if(panel.scrollTop+panel.clientHeight>=panel.scrollHeight){
+     clearInterval(timer);statusText.textContent="Fin · ⌃⇧C";
+   }
+ },1400);
+};
+</script>
+</html>
