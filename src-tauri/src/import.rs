@@ -2,7 +2,7 @@ use crate::TempPng;
 use base64::Engine;
 use std::{path::PathBuf, process::Command};
 
-fn load(path: PathBuf) -> Result<String, String> {
+pub(crate) fn load(path: PathBuf) -> Result<String, String> {
     let ext = path
         .extension()
         .and_then(|s| s.to_str())

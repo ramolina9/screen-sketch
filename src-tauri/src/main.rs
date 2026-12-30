@@ -1,6 +1,7 @@
 // Prevents additional console window on Windows in release — DO NOT REMOVE
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod clipboard;
 mod i18n;
 mod import;
 mod ocr;
@@ -19,30 +20,6 @@ use tauri::{
     Emitter, Manager,
 };
 use tauri_plugin_global_shortcut::{GlobalShortcutExt, Shortcut, ShortcutState};
-
-// ---------------------------------------------------------------------------
-// macOS Dock visibility helper
-// ---------------------------------------------------------------------------
-// Toggles between NSApplicationActivationPolicyRegular (visible in Dock)
-// and NSApplicationActivationPolicyAccessory (hidden from Dock).
-// MUST be called from the main thread.
-
-#[cfg(target_os = "macos")]
-fn set_dock_visible(visible: bool) {
-    use objc2::MainThreadMarker;
-    use objc2_app_kit::{NSApplication, NSApplicationActivationPolicy};
-
-    // Safety: this function is only called from contexts guaranteed to be
-    // on the main thread (window event handler, tray event handler, setup).
-    let mtm = unsafe { MainThreadMarker::new_unchecked() };
-    let app = NSApplication::sharedApplication(mtm);
-    let policy = if visible {
-        NSApplicationActivationPolicy::Regular
-    } else {
-        NSApplicationActivationPolicy::Accessory
-    };
-    let _ = app.setActivationPolicy(policy);
-}
 
 // ---------------------------------------------------------------------------
 // Errores: códigos estables para el frontend, detalle técnico al log
@@ -147,10 +124,6 @@ async fn capture_image(
         return result.map_err(|e| error_code("capture_failed", e))?;
     }
     // Restaurar también si se cancela, falla el proceso o termina la tarea con error.
-    #[cfg(target_os = "macos")]
-    if let Err(e) = app.run_on_main_thread(|| set_dock_visible(true)) {
-        eprintln!("Could not restore Dock: {e}");
-    }
     window
         .show()
         .and_then(|()| window.set_focus())
@@ -247,12 +220,6 @@ async fn capture_text(app: tauri::AppHandle) -> Result<(), String> {
         });
 
     if !was_hidden {
-        // Restore Dock icon on the main thread, then show the window.
-        // Best effort: a failure here must not swallow the feedback below.
-        #[cfg(target_os = "macos")]
-        if let Err(e) = app.run_on_main_thread(|| set_dock_visible(true)) {
-            eprintln!("Capture text: run_on_main_thread failed: {e}");
-        }
         if let Err(e) = window.show().and_then(|()| window.set_focus()) {
             eprintln!("Capture text: could not restore the window: {e}");
         }
@@ -364,79 +331,11 @@ fn play_system_sound(name: &str) {
 // Clipboard paste
 // ---------------------------------------------------------------------------
 
-/// Reads a PNG image from the macOS clipboard and returns it as base64.
-/// Returns Err("no_image") if the clipboard contains no image.
 #[tauri::command]
 async fn paste_from_clipboard() -> Result<String, String> {
-    let tmp = TempPng::new("screensketch_paste");
-    let tmp_path = tmp.path();
-
-    let script = r#"
-on run argv
-    try
-        set theData to the clipboard as «class PNGf»
-        set kind to "ok"
-    on error
-        try
-            set theData to the clipboard as TIFF picture
-            set kind to "ok_tiff"
-        on error
-            return "no_image"
-        end try
-    end try
-    set fileRef to open for access POSIX file (item 1 of argv) with write permission
-    try
-        set eof of fileRef to 0
-        write theData to fileRef
-    on error errMsg
-        close access fileRef
-        error errMsg
-    end try
-    close access fileRef
-    return kind
-end run
-"#;
-    let output = std::process::Command::new("osascript")
-        .args(["-e", script])
-        .arg(tmp_path)
-        .output()
-        .map_err(|e| error_code("clipboard_failed", e))?;
-    if !output.status.success() {
-        return Err(error_code(
-            "clipboard_failed",
-            String::from_utf8_lossy(&output.stderr),
-        ));
-    }
-    let result = String::from_utf8_lossy(&output.stdout).trim().to_string();
-
-    if result == "no_image" {
-        return Err("no_image".into());
-    }
-    if result == "ok_tiff" {
-        let tiff = TempPng(tmp_path.with_extension("tiff"));
-        std::fs::rename(tmp_path, tiff.path()).map_err(|e| error_code("clipboard_failed", e))?;
-        let conversion = std::process::Command::new("sips")
-            .args(["-s", "format", "png"])
-            .arg(tiff.path())
-            .arg("--out")
-            .arg(tmp_path)
-            .output()
-            .map_err(|e| error_code("clipboard_failed", e))?;
-        if !conversion.status.success() {
-            return Err(error_code(
-                "clipboard_failed",
-                String::from_utf8_lossy(&conversion.stderr),
-            ));
-        }
-    }
-
-    let bytes = std::fs::read(tmp_path).map_err(|e| {
-        error_code(
-            "clipboard_failed",
-            format!("could not read the pasted image: {e}"),
-        )
-    })?;
-    Ok(base64::engine::general_purpose::STANDARD.encode(bytes))
+    tauri::async_runtime::spawn_blocking(clipboard::paste)
+        .await
+        .map_err(|_| "clipboard_failed")?
 }
 
 // ---------------------------------------------------------------------------
@@ -547,14 +446,11 @@ async fn recognize_text(base64_png: String) -> Result<Vec<ocr::TextLine>, String
         .map_err(|e| error_code("ocr_failed", e))
 }
 
-// ---------------------------------------------------------------------------
-// Helper: show window + restore Dock icon (called from main thread contexts)
-// ---------------------------------------------------------------------------
-
+// El Dock y el menú deben recuperar el mismo editor, incluso minimizado.
 fn show_window(app: &tauri::AppHandle) {
-    #[cfg(target_os = "macos")]
-    set_dock_visible(true);
+    let _ = app.show();
     if let Some(win) = app.get_webview_window("main") {
+        let _ = win.unminimize();
         let _ = win.show();
         let _ = win.set_focus();
     }
@@ -758,13 +654,9 @@ fn on_menu_event(app: &tauri::AppHandle, event: MenuEvent) {
         "cancel_timer" => {
             timer::cancel();
         }
-        "show" => {
-            // Restore Dock icon before showing the window
-            show_window(app);
-        }
+        "show" => show_window(app),
         "capture" => {
-            // Trigger capture without switching spaces —
-            // capture_area will restore the Dock after capture
+            // Trigger capture without switching spaces.
             let _ = app.emit("trigger-capture-area", ());
         }
         "capture_text" => {
@@ -842,13 +734,9 @@ fn main() {
                         }
                         let app = tray.app_handle();
                         if let Some(win) = app.get_webview_window("main") {
-                            if win.is_visible().unwrap_or(false) {
-                                // Hide window and remove from Dock
+                            if win.is_visible().unwrap_or(false) && !win.is_minimized().unwrap_or(false) {
                                 let _ = win.hide();
-                                #[cfg(target_os = "macos")]
-                                set_dock_visible(false);
                             } else {
-                                // Show window and restore Dock icon
                                 show_window(app);
                             }
                         }
@@ -858,13 +746,11 @@ fn main() {
 
             Ok(())
         })
-        // Window close button → hide to tray + remove from Dock
+        // Cerrar oculta el editor y conserva el icono del Dock y la sesión.
         .on_window_event(|window, event| {
             if let tauri::WindowEvent::CloseRequested { api, .. } = event {
                 api.prevent_close();
                 let _ = window.hide();
-                #[cfg(target_os = "macos")]
-                set_dock_visible(false);
             }
         })
         .invoke_handler(tauri::generate_handler![
@@ -887,8 +773,17 @@ fn main() {
             set_locale,
             open_url,
         ])
-        .run(tauri::generate_context!())
-        .expect("error while running Screen Sketch");
+        .build(tauri::generate_context!())
+        .expect("error while building Screen Sketch")
+        .run(|app, event| {
+            // No superponer el editor a una captura en curso.
+            #[cfg(target_os = "macos")]
+            if matches!(event, tauri::RunEvent::Reopen { .. })
+                && !CAPTURING.load(Ordering::Acquire)
+            {
+                show_window(app);
+            }
+        });
 }
 
 #[cfg(test)]
